@@ -376,6 +376,31 @@ const EMSDB = (() => {
     return { isOk: true, rowIndex: data.id, message: msg };
   }
 
+  /* ตารางที่หลายหน้าจอเขียนร่วมกัน และมีคนเขียนได้หลายสิบคน
+     ก่อนบันทึกจะตรวจว่ามีใครแก้แถวนี้ไปหลังจากเราเปิดหน้ามาแล้วหรือยัง
+     ถ้ามี จะไม่บันทึกทับ แต่บอกให้ผู้ใช้ดึงค่าล่าสุดมาก่อน
+     ตารางอื่นไม่ตรวจ เพราะมีคนเขียนได้ไม่กี่คนและไม่คุ้มกับการยิงเพิ่มอีกหนึ่งครั้ง */
+  const GUARD_TABLES = new Set(['plo_clo', 'grade', 'file_tracking']);
+
+  // คืนข้อความเตือนถ้าแถวถูกแก้ไปแล้ว  คืน null ถ้าบันทึกต่อได้
+  async function staleWarning(table, id, mine) {
+    if (!GUARD_TABLES.has(table)) return null;
+    // แถวเก่าที่ยังไม่เคยมี updated_at ข้ามการตรวจ ไม่งั้นจะแก้ไม่ได้เลย
+    if (!mine) return null;
+    const { data, error } = await client()
+      .from(table).select('updated_at').eq('id', id).maybeSingle();
+    if (error || !data || !data.updated_at) return null;      // อ่านไม่ได้ก็ไม่ขวางการบันทึก
+    const now = String(data.updated_at).trim(), had = String(mine).trim();
+    /* เทียบเฉพาะเมื่อค่าที่หน้าจอถืออยู่เป็นเวลารูปแบบเดียวกับที่ฐานข้อมูลส่งมาเท่านั้น
+       ถ้าหน้าจอประกอบ object ขึ้นมาเองแล้วใส่ค่าเป็นรูปแบบอื่น จะข้ามการตรวจ
+       ยอมพลาดการเตือนบางกรณี ดีกว่าขึ้นเตือนผิด ๆ จนบันทึกไม่ได้ */
+    const ISO = /^\d{4}-\d{2}-\d{2}T/;
+    if (!ISO.test(had) || !ISO.test(now)) return null;
+    if (now === had) return null;
+    return 'ข้อมูลนี้ถูกแก้ไขโดยผู้ใช้อื่นหลังจากท่านเปิดหน้านี้ ระบบจึงยังไม่บันทึกทับ ' +
+           'กรุณารีเฟรชหน้าจอ (F5) เพื่อดึงค่าล่าสุด แล้วแก้ไขอีกครั้ง';
+  }
+
   async function update(obj, opts) {
     const t = obj && obj.type, id = obj && obj.__rowIndex;
     if (!t || !id) return { isOk: false, error: 'ไม่พบรหัสแถวที่จะแก้ไข' };
@@ -383,6 +408,9 @@ const EMSDB = (() => {
     const nid = (table === 'student') ? obj.national_id : null;
     const { cols, extra } = splitPayload(table, obj);
     delete cols.national_id; delete extra.national_id;
+
+    const stale = await staleWarning(table, id, obj.updated_at);
+    if (stale) return { isOk: false, error: stale, stale: true };
 
     const payload = Object.assign({}, cols);
     const merged = await mergeExtra(table, id, extra);
