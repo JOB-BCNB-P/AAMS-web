@@ -2691,7 +2691,8 @@
     /* ไม่มีอะไรเปลี่ยน ก็ไม่ต้องยิงไปที่ฐานข้อมูล */
     if (JSON.stringify(all[st.sec] || {}) === JSON.stringify(cur)) return;
     all[st.sec] = cur;
-    var rec = { type: 'course_spec', __rowIndex: doc.__rowIndex, updated_by: me().name, sections: JSON.stringify(all) };
+    var rec = { type: 'course_spec', __rowIndex: doc.__rowIndex, updated_at: doc.updated_at,
+                updated_by: me().name, sections: JSON.stringify(all) };
     var res = await GSheetDB.update(rec);
     if (!res || !res.isOk) { toast('เก็บข้อมูลที่กรอกค้างไว้ไม่สำเร็จ : ' + ((res && res.error) || ''), 'error'); return; }
     toast('เก็บข้อมูลที่กรอกค้างไว้ให้แล้ว', 'success');
@@ -2714,7 +2715,8 @@
   };
 
   async function saveDoc(doc, patch, okMsg) {
-    var rec = Object.assign({ type: 'course_spec', __rowIndex: doc.__rowIndex, updated_by: me().name }, patch);
+    var rec = Object.assign({ type: 'course_spec', __rowIndex: doc.__rowIndex,
+      updated_at: doc.updated_at, updated_by: me().name }, patch);
     var res = await GSheetDB.update(rec);
     if (!res || !res.isOk) { toast((res && res.error) || 'บันทึกไม่สำเร็จ', 'error'); return false; }
     if (okMsg) toast(okMsg, 'success');
