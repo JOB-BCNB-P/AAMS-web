@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="th">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1e6fba">
+  <!-- ตัวหน้าเว็บต้องถามเซิร์ฟเวอร์ทุกครั้งว่ามีของใหม่ไหม
+       ไม่งั้นเบราว์เซอร์อาจใช้หน้าเก่าที่ค้างอยู่ แล้วชี้ไปไฟล์รุ่นเก่าต่อไปเรื่อย ๆ
+       ทั้งที่ขึ้นของใหม่ไปแล้ว (ไฟล์ .js/.css ยังแคชได้ตามปกติ เพราะมีเลขรุ่นต่อท้าย) -->
+  <meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
+  <meta name="description" content="ระบบบริหารจัดการงานวิชาการ (Academic Affairs Management System) วิทยาลัยพยาบาลบรมราชชนนี กรุงเทพ">
+  <title>ระบบบริหารจัดการงานวิชาการ (AAMs) | Academic Affairs Management System</title>
+  <link rel="icon" href="https://cdn.jsdelivr.net/gh/JOB-BCNB-P/LOGO/Logo%20Thai.png">
+
+  <!-- ตัวสร้างสไตล์แบบสด ๆ ของ Tailwind ต้องใช้ requestIdleCallback
+       ซึ่ง Safari บน iPad/iPhone รุ่นก่อนหน้ายังไม่มี ผลคือคลาสที่เกิดจากหน้าจอ
+       ที่วาดด้วยจาวาสคริปต์ (เช่น grid-cols-7 ของปฏิทิน) จะไม่ถูกสร้างขึ้นเลย
+       หน้าเว็บจึงเพี้ยนเฉพาะบนแท็บเล็ต ทั้งที่จอคอมพิวเตอร์ปกติดี -->
+  <script>
+    if (typeof window.requestIdleCallback !== 'function') {
+      window.requestIdleCallback = function (cb) {
+        var t = Date.now();
+        return setTimeout(function () {
+          cb({ didTimeout: false, timeRemaining: function () { return Math.max(0, 50 - (Date.now() - t)); } });
+        }, 1);
+      };
+      window.cancelIdleCallback = function (id) { clearTimeout(id); };
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sarabun: ['Sarabun', 'sans-serif'] },
+          colors: {
+            primary: '#1e6fba', primaryLight: '#e8f4fd', primaryDark: '#14507f',
+            accent: '#0ea5e9', surface: '#f0f7ff', border: '#d1e6f9'
+          }
+        }
+      }
+    }
+  </script>
+  <!-- สไตล์ของ Tailwind ที่คอมไพล์ไว้ล่วงหน้าจากโค้ดในโปรเจกต์
+       มาพร้อมเว็บโดยตรง ไม่ต้องรอ CDN และไม่ต้องอาศัยการสร้างสไตล์ตอนใช้งาน
+       จึงแสดงผลเหมือนกันทุกเครื่อง ทั้งคอมพิวเตอร์ แท็บเล็ต และมือถือ -->
+  <link rel="stylesheet" href="tailwind.css?v=20261018a">
+  <link rel="stylesheet" href="styles.css?v=20261119i">
+</head>
+
+<body class="bg-gray-50">
+  <div id="app">
+
+    <!-- ═══════════ หน้าจอกำลังโหลด ═══════════ -->
+    <div id="loadingScreen" class="ems-screen ems-boot flex items-center justify-center">
+      <div class="text-center px-6">
+        <div class="ems-boot-ring mb-6">
+          <img src="https://cdn.jsdelivr.net/gh/JOB-BCNB-P/LOGO/Logo%20Thai.png"
+            alt="" aria-hidden="true" class="ems-boot-logo"
+            onerror="this.style.visibility='hidden'">
+        </div>
+        <p class="ems-boot-title">ระบบบริหารจัดการงานวิชาการ</p>
+        <p class="ems-boot-en">Academic Affairs Management System</p>
+        <p class="ems-boot-sub">กำลังเตรียมระบบ..</p>
+      </div>
+    </div>
+
+    <!-- ═══════════ หน้าจอตั้งค่า (ไม่ใช้แล้ว — คงไว้เพื่อความเข้ากันได้กับ app.js) ═══════════ -->
+    <div id="configScreen" class="ems-screen hidden items-center justify-center">
+      <div class="text-center p-6">
+        <p class="text-gray-600">ระบบใช้ฐานข้อมูล Supabase แล้ว ไม่ต้องตั้งค่า Google Sheet</p>
+        <button onclick="showScreen('loginScreen')" class="mt-4 ems-btn-primary inline-flex items-center justify-center">ไปหน้าเข้าสู่ระบบ</button>
+      </div>
+      <input type="hidden" id="gsheetUrlInput"><input type="hidden" id="gsheetScriptUrl">
+      <div id="configError" class="hidden"></div>
+    </div>
+
+    <!-- ═══════════ หน้าเข้าสู่ระบบ ═══════════ -->
+    <div id="loginScreen" class="ems-screen hidden items-center justify-center bg-gradient-to-br from-sky-50 via-white to-blue-50 overflow-y-auto">
+      <div class="w-full max-w-4xl mx-auto px-4 py-8 sm:py-10 fade-in">
+
+        <div class="ems-login-card bg-white rounded-2xl shadow-xl border border-blue-100 overflow-hidden grid grid-cols-1 md:grid-cols-2">
+
+          <!-- ซ้าย: แถบแนะนำระบบ (พื้นหลังภาพอาคารวิทยาลัย) -->
+          <div class="ems-login-brand relative text-white p-6 sm:p-8 flex flex-col">
+            <div class="relative flex flex-col h-full w-full">
+
+              <!-- โลโก้: กลางด้านบน -->
+              <div class="flex justify-center">
+                <div class="ems-login-logo bg-white/95 rounded-2xl p-2.5 shadow-lg">
+                  <img src="https://cdn.jsdelivr.net/gh/JOB-BCNB-P/LOGO/Logo%20Thai.png"
+                    alt="โลโก้วิทยาลัย" class="w-16 h-16 sm:w-20 sm:h-20 object-contain">
+                </div>
+              </div>
+
+              <!-- ชื่อระบบ + ชื่อวิทยาลัย: ใต้โลโก้ ชิดซ้าย -->
+              <div class="mt-5 text-left">
+                <h1 class="ems-title-1line font-bold drop-shadow" id="loginTitle">ระบบบริหารจัดการงานวิชาการ (AAMs)</h1>
+                <p class="text-xs text-white/80 mt-0.5 drop-shadow" id="loginTitleEn">Academic Affairs Management System</p>
+                <p class="text-sm text-white/90 mt-1 drop-shadow" id="loginCollege">วิทยาลัยพยาบาลบรมราชชนนี กรุงเทพ</p>
+              </div>
+
+              <!-- ผู้พัฒนา: ล่างสุดของแถบ -->
+              <p class="mt-auto pt-6 text-white/70 text-left" style="font-size:11px">พัฒนาระบบ โดย Oranit.R นักวิชาการศึกษา BCNB</p>
+            </div>
+          </div>
+
+          <!-- ขวา: ฟอร์มเข้าสู่ระบบ -->
+          <div class="p-6 sm:p-8 flex flex-col justify-center">
+            <h2 class="text-lg font-bold text-gray-800 mb-1">เข้าสู่ระบบ</h2>
+            <p class="text-sm text-gray-500 mb-5">กรุณาเลือกสถานะผู้ใช้งานก่อน</p>
+
+            <div class="mb-4">
+              <label class="block text-sm font-medium text-gray-700 mb-2" for="loginRole">เข้าสู่ระบบในฐานะ</label>
+              <select id="loginRole" class="ems-input" onchange="updateLoginFields()">
+                <option value="staff">บุคลากร/อาจารย์</option>
+                <option value="student">นักศึกษา</option>
+              </select>
+            </div>
+
+            <div id="loginFields"></div>
+            <div id="loginError" class="hidden text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl p-3 mt-2"></div>
+
+            <button type="button" id="loginSubmitBtn" data-no-loading onclick="handleLogin()"
+              class="ems-btn-primary w-full mt-4 inline-flex items-center justify-center">เข้าสู่ระบบ</button>
+
+            <div id="googleLoginBox" class="mt-4">
+              <div id="loginOrDivider" class="flex items-center gap-3 my-3 text-xs text-gray-400">
+                <span class="flex-1 h-px bg-gray-200"></span>หรือ<span class="flex-1 h-px bg-gray-200"></span>
+              </div>
+              <button type="button" onclick="handleGoogleLogin()"
+                class="w-full min-h-[44px] flex items-center justify-center gap-2 border border-gray-300 rounded-xl py-3 font-medium text-gray-700 hover:bg-gray-50 transition">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M22.5 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2-1.9 3.3-4.7 3.3-7.9z"/>
+                  <path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.5-2.7c-1 .7-2.3 1.1-3.8 1.1-2.9 0-5.4-2-6.3-4.6H2.1v2.8A11 11 0 0 0 12 23z"/>
+                  <path fill="#FBBC05" d="M5.7 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8l3.6-2.8z"/>
+                  <path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1A11 11 0 0 0 2.1 7.1l3.6 2.8C6.6 7.3 9.1 5.4 12 5.4z"/>
+                </svg>
+                เข้าสู่ระบบด้วย Google
+              </button>
+              <p class="text-xs text-gray-400 mt-2 text-center">อนุญาตเฉพาะบัญชี @bcn.ac.th</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ปุ่มติดต่อสอบถาม -->
+      <button onclick="document.getElementById('contactPopup').classList.toggle('hidden')"
+        class="fixed bottom-5 right-5 w-12 h-12 bg-primary hover:bg-primaryDark text-white rounded-full shadow-lg flex items-center justify-center text-xl font-bold transition-all z-50"
+        title="ติดต่อสอบถาม" aria-label="ติดต่อสอบถาม">?</button>
+      <div id="contactPopup"
+        class="hidden fixed bottom-20 right-4 left-4 sm:left-auto sm:w-80 bg-white rounded-2xl shadow-2xl border border-blue-200 p-5 z-50 fade-in">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-gray-800">ติดต่อสอบถาม</h3>
+          <button onclick="document.getElementById('contactPopup').classList.add('hidden')"
+            class="text-gray-400 hover:text-gray-600 text-2xl leading-none px-2" aria-label="ปิด">&times;</button>
+        </div>
+        <p class="text-sm text-gray-600 mb-3">📞 โทร. <a href="tel:023542320" class="font-semibold text-primary hover:underline">02 354 2320</a></p>
+        <div class="space-y-1.5 text-sm text-gray-700">
+          <div class="flex items-center gap-2"><span class="w-2 h-2 bg-primary rounded-full"></span>งานวิชาการ (admin) ต่อ <b>310</b></div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 bg-emerald-500 rounded-full"></span>งานบริหารหลักสูตร ต่อ <b>311</b></div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 bg-amber-500 rounded-full"></span>งานข้อสอบและวัดประเมินผล ต่อ <b>320</b></div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 bg-purple-500 rounded-full"></span>งานดิจิตอล ต่อ <b>322</b></div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 bg-pink-500 rounded-full"></span>งานเลขา ต่อ <b>330</b></div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 bg-red-500 rounded-full"></span>งานทะเบียน ต่อ <b>340</b></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════ หน้าจอหลัก ═══════════ -->
+    <div id="mainApp" class="ems-screen hidden flex-col">
+
+      <header class="ems-header">
+        <div class="ems-header-left">
+          <!-- ขีดสามขีดข้างโลโก้: จอเล็กเปิด-ปิดลิ้นชักเมนู จอคอมพิวเตอร์ยุบ-ขยายเมนู -->
+          <button onclick="emsToggleSidebar()" id="sidebarToggleBtn"
+            class="ems-icon-btn inline-flex items-center justify-center" aria-label="ยุบ/ขยายเมนู"
+            aria-controls="sidebar" title="ยุบ/ขยายเมนู">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <img src="https://cdn.jsdelivr.net/gh/JOB-BCNB-P/LOGO/Logo%20Thai.png" alt=""
+            class="w-9 h-9 object-contain rounded-lg border border-blue-100 bg-white flex-shrink-0">
+        </div>
+
+        <div class="ems-header-title">
+          <h1 class="ems-title-header font-bold text-gray-800" id="headerTitle">ระบบบริหารจัดการงานวิชาการ (AAMs)</h1>
+          <p class="text-xs text-gray-500 hidden md:block truncate" id="headerCollege">วิทยาลัยพยาบาลบรมราชชนนี กรุงเทพ<span id="headerTitleEn"> · Academic Affairs Management System</span></p>
+        </div>
+
+        <div class="ems-header-actions">
+          <button onclick="refreshData()" class="ems-icon-btn inline-flex items-center justify-center" title="รีเฟรชข้อมูล" aria-label="รีเฟรชข้อมูล">
+            <i data-lucide="refresh-cw" class="w-5 h-5 text-gray-600"></i>
+          </button>
+          <button onclick="showNotifications()" class="ems-icon-btn relative inline-flex items-center justify-center" aria-label="การแจ้งเตือน">
+            <i data-lucide="bell" class="w-5 h-5 text-gray-600"></i>
+            <span id="notifBadge"
+              class="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center hidden">0</span>
+          </button>
+          <!-- ชื่อผู้ใช้เป็นปุ่มเปิดเมนู : ตั้งค่าข้อมูลส่วนตัว / เปลี่ยนรหัสผ่าน / ออกจากระบบ -->
+          <div class="relative" id="userMenuWrap">
+            <button type="button" onclick="toggleUserMenu()" id="userMenuBtn" aria-haspopup="true" aria-expanded="false"
+              class="flex items-center gap-2 px-2 sm:px-3 py-2 rounded-xl bg-surface hover:bg-primaryLight transition max-w-[15rem]">
+              <span id="userAvatar" class="w-8 h-8 bg-primary rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden">
+                <i data-lucide="user" class="w-4 h-4 text-white"></i>
+              </span>
+              <span class="min-w-0 hidden sm:block text-left">
+                <span class="block text-sm font-medium text-gray-800 truncate" id="currentUserName">Admin</span>
+                <span class="block text-xs text-gray-500 truncate" id="currentUserRole">ผู้ดูแลระบบ</span>
+              </span>
+              <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 flex-shrink-0"></i>
+            </button>
+            <div id="userMenu" class="hidden absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-blue-100 py-2 z-50">
+              <div class="px-4 pb-2 mb-1 border-b border-gray-100 sm:hidden">
+                <p class="text-sm font-medium text-gray-800 truncate" id="userMenuName">Admin</p>
+                <p class="text-xs text-gray-500 truncate" id="userMenuRole">ผู้ดูแลระบบ</p>
+              </div>
+              <button type="button" onclick="closeUserMenu();navigateTo('profile')"
+                class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-surface hover:text-primary transition text-left">
+                <i data-lucide="settings" class="w-4 h-4 flex-shrink-0"></i>ตั้งค่าข้อมูลส่วนตัว
+              </button>
+              <!-- เดิมมีเมนูเปลี่ยนรหัสผ่าน ถอดออกแล้วเพราะเข้าระบบผ่านอีเมลแทน
+                   ปุ่ม "ลืมรหัสผ่าน?" ในหน้าเข้าสู่ระบบยังอยู่ และยังใช้ตัวเดิมได้ -->
+              <div class="border-t border-gray-100 my-1"></div>
+              <button type="button" onclick="closeUserMenu();handleLogout()"
+                class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition text-left">
+                <i data-lucide="log-out" class="w-4 h-4 flex-shrink-0"></i>ออกจากระบบ
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="ems-body">
+        <aside id="sidebar" class="sidebar -translate-x-full lg:translate-x-0">
+          <nav class="p-3 space-y-1 flex-1" id="sidebarNav"></nav>
+          <p class="ems-sidebar-credit px-4 pb-3 text-gray-400" style="font-size:11px;">พัฒนาระบบ โดย Oranit.R นักวิชาการศึกษา BCNB</p>
+        </aside>
+        <div id="sidebarOverlay" class="hidden fixed inset-0 bg-black/40 z-30 lg:hidden" onclick="toggleSidebar()"></div>
+        <main class="ems-main" id="mainContent"></main>
+      </div>
+    </div>
+
+    <!-- ═══════════ Toast / Modal / แจ้งเตือน ═══════════ -->
+    <div id="toastContainer" class="fixed top-3 right-3 left-3 sm:left-auto sm:right-4 sm:top-4 z-[60] space-y-2 pointer-events-none"></div>
+    <div id="modalContainer" class="fixed inset-0 z-40 hidden"></div>
+    <div id="notifPanel" class="ems-notif-panel">
+      <div class="p-4 border-b flex items-center justify-between">
+        <h3 class="font-bold text-gray-800">การแจ้งเตือน</h3>
+        <button onclick="closeNotifications()" class="ems-icon-btn inline-flex items-center justify-center" aria-label="ปิด"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="notifList" class="p-4 space-y-3"></div>
+    </div>
+  </div>
+
+  <script>window.__APP_VER = '20261008b-restore';</script>
+  <script src="config.js?v=20261018a"></script>
+  <script src="supabase-db.js?v=20261206a"></script>
+  <script src="auth.js?v=20261018a"></script>
+  <script src="grad-images.js?v=20261018a"></script>
+  <script src="app.js?v=20261211b"></script>
+  <script src="app-patch.js?v=20261119a"></script>
+  <script src="workload.js?v=20261018a"></script>
+  <script src="report.js?v=20261018a"></script>
+  <script src="curriculum.js?v=20261210a"></script>
+  <script src="coursespec.js?v=20261211h"></script>
+  <script src="plo.js?v=20261206a"></script>
+  <script src="eval.js?v=20261209b"></script>
+  <script src="counsel.js?v=20261112a"></script>
+  <script src="wellbeing.js?v=20261018a"></script>
+  <script src="profile.js?v=20261018a"></script>
+  <script src="draft.js?v=20261018a"></script>
+  <script src="steps.js?v=20261018a"></script>
+  <script src="smooth.js?v=20261018a"></script>
+</body>
+
+</html>
