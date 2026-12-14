@@ -1620,8 +1620,9 @@ function paginate(data) {
   return data.slice(s, s + APP.pagination.perPage);
 }
 
-function csvUploadBtn(type, fields) {
-  return `<button onclick="downloadCSVTemplate('${type}','${fields}')" class="flex items-center gap-2 px-4 py-2 border border-emerald-500 text-emerald-600 rounded-xl hover:bg-emerald-50 text-sm" title="ดาวน์โหลดไฟล์ตัวอย่าง (เฉพาะหัวตาราง) สำหรับกรอกแล้ว Upload"><i data-lucide="download" class="w-4 h-4"></i>ตัวอย่าง CSV</button>
+function csvUploadBtn(type, fields, downloadCall) {
+  const dl = downloadCall || `downloadCSVTemplate('${type}','${fields}')`;
+  return `<button onclick="${dl}" class="flex items-center gap-2 px-4 py-2 border border-emerald-500 text-emerald-600 rounded-xl hover:bg-emerald-50 text-sm" title="ดาวน์โหลดไฟล์ตัวอย่าง (เฉพาะหัวตาราง) สำหรับกรอกแล้ว Upload"><i data-lucide="download" class="w-4 h-4"></i>ตัวอย่าง CSV</button>
   <button onclick="triggerCSVUpload('${type}','${fields}')" class="flex items-center gap-2 px-4 py-2 border border-primary text-primary rounded-xl hover:bg-primaryLight text-sm"><i data-lucide="upload" class="w-4 h-4"></i>Upload CSV</button>
   <input type="file" id="csvInput_${type}" accept=".csv" class="hidden" onchange="handleCSVUpload(event,'${type}','${fields}')">`;
 }
@@ -1639,6 +1640,62 @@ function downloadCSVTemplate(type, fields) {
 }
 
 function triggerCSVUpload(type) { document.getElementById('csvInput_' + type).click() }
+
+/* เติมค่าที่ฟอร์มคำนวณให้ แต่ CSV ไม่เคยคำนวณ
+   เดิม : อัปโหลดโดยไม่ใส่สถานะ ข้อมูลจะเข้าไปแบบสถานะว่าง
+          รายงานผลสอบจะไม่นับคนนั้นเป็นผ่าน โดยไม่มีอะไรเตือน
+   ทำเฉพาะช่องที่ "ยังว่าง" เท่านั้น ค่าที่ผู้ใช้กรอกมาเองไม่ถูกเขียนทับ */
+function csvFixRow(type, obj) {
+  if (type !== 'eng_result') return obj;
+  const n = v => Number(String(v == null ? '' : v).trim()) || 0;
+
+  if (norm(obj.eng_status) === 'ไม่เข้าสอบ') { obj.eng_score = ''; obj.eng_level = ''; return obj; }
+  if (norm(obj.eng_type) !== 'สบช.') return obj;   // ข้อสอบภายนอกไม่มีเกณฑ์กลางให้คิด
+
+  const sum = n(obj.eng_listening) + n(obj.eng_grammar) + n(obj.eng_reading);
+  if (!n(obj.eng_score) && sum > 0) obj.eng_score = sum;
+
+  const total = n(obj.eng_score);
+  if (total > 0) {
+    if (!norm(obj.eng_level)) obj.eng_level = getEngLevel(total);
+    if (!norm(obj.eng_status)) {
+      obj.eng_status = total >= engPassThreshold(norm(obj.student_id), norm(obj.academic_year))
+        ? 'ผ่าน' : 'ไม่ผ่าน';
+    }
+  }
+  return obj;
+}
+
+/* ไฟล์ตัวอย่างของผลสอบภาษาอังกฤษ — เติมรายชื่อนักศึกษาที่กำลังศึกษามาให้ด้วย
+   เดิมได้มาแค่หัวตาราง ต้องพิมพ์รหัสนักศึกษาเองทุกแถว ทั้งช้าและพิมพ์ผิดง่าย */
+function downloadEngTemplate() {
+  const cols = ['student_id', '#ชื่อ-สกุล (ไม่นำเข้า)', 'eng_type', 'eng_attempt', 'eng_date',
+    'eng_listening', 'eng_grammar', 'eng_reading', 'eng_score', 'eng_status', 'academic_year'];
+  const year = (typeof currentAcademicYearBE === 'function') ? currentAcademicYearBE() : '';
+  const stu = getDataByType('student')
+    .filter(s => norm(s.status) === 'กำลังศึกษา' && norm(s.student_id))
+    .sort((a, b) => norm(a.student_id).localeCompare(norm(b.student_id)));
+
+  const q = v => {
+    const t = String(v == null ? '' : v);
+    return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  const rows = stu.map(s => [norm(s.student_id), norm(s.name), 'สบช.', '', '', '', '', '', '', '', year].map(q).join(','));
+  const bom = String.fromCharCode(0xFEFF);
+  const csv = bom + cols.map(q).join(',') + '\r\n' + rows.join('\r\n') + (rows.length ? '\r\n' : '');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'template_eng_result.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (typeof showToast === 'function') {
+    showToast(rows.length
+      ? `ดาวน์โหลดไฟล์ตัวอย่างแล้ว — มีรายชื่อนักศึกษาที่กำลังศึกษา ${rows.length} คน`
+      : 'ดาวน์โหลดไฟล์ตัวอย่างแล้ว (ไม่พบนักศึกษาที่กำลังศึกษา จึงมีแต่หัวตาราง)');
+  }
+}
 
 /* ======================== รหัสที่มีศูนย์นำหน้า ========================
    Excel มองรหัสวิชา 0101300035 เป็นตัวเลข แล้วตัดศูนย์หน้าทิ้งเหลือ 101300035
@@ -1686,7 +1743,12 @@ async function handleCSVUpload(e, type, fieldsStr) {
     if (count + getDataByType(type).length >= 999) { showToast('ข้อมูลเต็ม (สูงสุด 999 รายการ)', 'error'); break }
     const vals = lines[i].split(',').map(v => v.trim().replace(/"/g, ''));
     const obj = { type, created_at: new Date().toISOString() };
-    headers.forEach((h, idx) => { obj[h] = fixLeadingZeroCode(vals[idx] || '', h) });
+    // คอลัมน์ที่ขึ้นต้นด้วย # เป็นคอลัมน์ประกอบให้คนอ่าน (เช่น ชื่อ-สกุล) ไม่นำเข้า
+    headers.forEach((h, idx) => {
+      if (h.charAt(0) === '#') return;
+      obj[h] = fixLeadingZeroCode(vals[idx] || '', h);
+    });
+    csvFixRow(type, obj);
     const r = await GSheetDB.create(obj);
 
     if (r.isOk) count++;
@@ -6376,7 +6438,7 @@ function engResultsPage() {
 
   return `<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
     <h2 class="text-xl font-bold text-gray-800"><i data-lucide="languages" class="w-6 h-6 inline mr-2"></i>ผลสอบภาษาอังกฤษ</h2>
-    ${isAdmin ? `<div class="flex flex-wrap gap-2"><button onclick="showAddEngModal()" class="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl hover:bg-primaryDark text-sm"><i data-lucide="plus" class="w-4 h-4"></i>เพิ่มผลสอบ</button>${csvUploadBtn('eng_result', 'student_id,eng_score,eng_type,eng_attempt,eng_date,eng_status,academic_year')}<button onclick="showEngMailModal()" class="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 text-sm"><i data-lucide="mail" class="w-4 h-4"></i>แจ้งอาจารย์ที่ปรึกษา</button></div>` : ''}
+    ${isAdmin ? `<div class="flex flex-wrap gap-2"><button onclick="showAddEngModal()" class="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl hover:bg-primaryDark text-sm"><i data-lucide="plus" class="w-4 h-4"></i>เพิ่มผลสอบ</button>${csvUploadBtn('eng_result', 'student_id,eng_type,eng_attempt,eng_date,eng_listening,eng_grammar,eng_reading,eng_score,eng_status,academic_year', 'downloadEngTemplate()')}<button onclick="showEngMailModal()" class="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 text-sm"><i data-lucide="mail" class="w-4 h-4"></i>แจ้งอาจารย์ที่ปรึกษา</button></div>` : ''}
   </div>
   ${engCriteriaHTML()}
   ${['admin', 'academic', 'registrar', 'executive'].includes(APP.currentRole) ? engAnalyticsHTML() : ''}
