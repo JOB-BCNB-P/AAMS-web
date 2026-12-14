@@ -1666,36 +1666,22 @@ function csvFixRow(type, obj) {
   return obj;
 }
 
-/* ไฟล์ตัวอย่างของผลสอบภาษาอังกฤษ — เติมรายชื่อนักศึกษาที่กำลังศึกษามาให้ด้วย
-   เดิมได้มาแค่หัวตาราง ต้องพิมพ์รหัสนักศึกษาเองทุกแถว ทั้งช้าและพิมพ์ผิดง่าย */
+/* ไฟล์ตัวอย่างของผลสอบภาษาอังกฤษ — ฟอร์มเปล่า มีแต่หัวตาราง
+   ไม่ดึงรายชื่อนักศึกษามาให้ เพราะผู้ใช้กรอกรายชื่อและประเภทการสอบเอง
+   คอลัมน์ที่ขึ้นต้นด้วย # เป็นช่องไว้จดให้คนอ่าน ระบบข้ามตอนนำเข้า */
 function downloadEngTemplate() {
   const cols = ['student_id', '#ชื่อ-สกุล (ไม่นำเข้า)', 'eng_type', 'eng_attempt', 'eng_date',
     'eng_listening', 'eng_grammar', 'eng_reading', 'eng_score', 'eng_status', 'academic_year'];
-  const year = (typeof currentAcademicYearBE === 'function') ? currentAcademicYearBE() : '';
-  const stu = getDataByType('student')
-    .filter(s => norm(s.status) === 'กำลังศึกษา' && norm(s.student_id))
-    .sort((a, b) => norm(a.student_id).localeCompare(norm(b.student_id)));
-
-  const q = v => {
-    const t = String(v == null ? '' : v);
-    return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-  };
-  const rows = stu.map(s => [norm(s.student_id), norm(s.name), 'สบช.', '', '', '', '', '', '', '', year].map(q).join(','));
   const bom = String.fromCharCode(0xFEFF);
-  const csv = bom + cols.map(q).join(',') + '\r\n' + rows.join('\r\n') + (rows.length ? '\r\n' : '');
-
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob([bom + cols.join(',') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = 'template_eng_result.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  if (typeof showToast === 'function') {
-    showToast(rows.length
-      ? `ดาวน์โหลดไฟล์ตัวอย่างแล้ว — มีรายชื่อนักศึกษาที่กำลังศึกษา ${rows.length} คน`
-      : 'ดาวน์โหลดไฟล์ตัวอย่างแล้ว (ไม่พบนักศึกษาที่กำลังศึกษา จึงมีแต่หัวตาราง)');
-  }
+  if (typeof showToast === 'function') showToast('ดาวน์โหลดไฟล์ตัวอย่าง CSV แล้ว');
 }
+
 
 /* ======================== รหัสที่มีศูนย์นำหน้า ========================
    Excel มองรหัสวิชา 0101300035 เป็นตัวเลข แล้วตัดศูนย์หน้าทิ้งเหลือ 101300035
