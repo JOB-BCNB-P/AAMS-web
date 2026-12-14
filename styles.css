@@ -1623,6 +1623,13 @@ form.ems-stepped > * + * { margin-top: 0; }
    แก้ด้วยการย้ำที่ความจำเพาะเท่ากันและอยู่หลังกว่า จึงชนะ */
 @media (max-width: 1023.98px) {
   .ems-body > .sidebar { position: fixed; z-index: 50; }
+
+  /* ฉากหลังทึบที่ไว้กดปิดเมนู ก็โดนกฎเดียวกันทับ
+     Tailwind ให้ .fixed .inset-0 (ความจำเพาะ 0,1,0) แต่ .ems-body > #sidebarOverlay
+     มีไอดีอยู่ด้วย (1,1,0) จึงชนะ ฉากหลังเลยเป็น position: relative และกว้าง 0
+     ผลคือเปิดเมนูบนมือถือแล้วกดตรงไหนก็ไม่ปิด เพราะไม่มีฉากหลังให้กด
+     z-index ต้องอยู่ระหว่างเนื้อหา (1) กับลิ้นชัก (50) */
+  .ems-body > #sidebarOverlay { position: fixed; inset: 0; z-index: 40; }
 }
 
 /* พื้นหลังเดิมของเนื้อหาถูกย้ายไปที่ .ems-body แล้ว */
