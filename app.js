@@ -1724,9 +1724,16 @@ async function handleCSVUpload(e, type, fieldsStr) {
   const lines = text.split('\n').filter(l => l.trim());
   if (lines.length < 2) { showToast('ไฟล์ CSV ไม่มีข้อมูล', 'error'); return }
   const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
-  let count = 0;
+  /* เดิมมีเพดาน 999 แถวต่อตาราง ตกค้างมาจากสมัยเก็บข้อมูลใน Google Sheet
+     ฐานข้อมูลปัจจุบันไม่มีเพดานนี้ แต่เงื่อนไขนับ "แถวที่มีอยู่แล้ว" รวมเข้าไปด้วย
+     ตารางผลสอบมี 2,677 แถวอยู่แล้ว จึงเกิน 999 ตั้งแต่แถวแรก แล้วหยุดทันที
+     ผลคือกดนำเข้าแล้วไม่เข้าสักแถว ขึ้นว่า "ข้อมูลเต็ม" ทั้งที่ไฟล์ถูกต้อง */
+  const MAX_ROWS = 5000;                       // กันไฟล์ผิดขนาดมหึมาเท่านั้น
+  const rows = lines.length - 1;
+  if (rows > MAX_ROWS) { showToast(`ไฟล์มี ${rows} แถว เกิน ${MAX_ROWS} แถวต่อครั้ง กรุณาแบ่งไฟล์`, 'error'); return }
+
+  let count = 0, failed = 0, firstErr = '';
   for (let i = 1; i < lines.length; i++) {
-    if (count + getDataByType(type).length >= 999) { showToast('ข้อมูลเต็ม (สูงสุด 999 รายการ)', 'error'); break }
     const vals = lines[i].split(',').map(v => v.trim().replace(/"/g, ''));
     const obj = { type, created_at: new Date().toISOString() };
     // คอลัมน์ที่ขึ้นต้นด้วย # เป็นคอลัมน์ประกอบให้คนอ่าน (เช่น ชื่อ-สกุล) ไม่นำเข้า
@@ -1735,11 +1742,18 @@ async function handleCSVUpload(e, type, fieldsStr) {
       obj[h] = fixLeadingZeroCode(vals[idx] || '', h);
     });
     csvFixRow(type, obj);
-    const r = await GSheetDB.create(obj);
-
-    if (r.isOk) count++;
+    /* noRefresh : ไม่ให้ดึงทั้งตารางใหม่ทุกแถว
+       ของเดิมนำเข้า 200 แถว = ดึงตาราง 2,677 แถวใหม่ 200 รอบ ช้ามากจนเหมือนค้าง */
+    const r = await GSheetDB.create(obj, { noRefresh: true });
+    if (r && r.isOk) count++;
+    else { failed++; if (!firstErr) firstErr = (r && r.error) || 'ไม่ทราบสาเหตุ'; }
   }
-  showToast(`นำเข้าข้อมูลสำเร็จ ${count} รายการ`);
+
+  await GSheetDB.refreshTab(type);             // ดึงใหม่ครั้งเดียวตอนจบ
+  if (typeof renderCurrentPage === 'function') renderCurrentPage();
+
+  if (failed) showToast(`นำเข้าสำเร็จ ${count} แถว · ไม่สำเร็จ ${failed} แถว — ${firstErr}`, 'error');
+  else showToast(`นำเข้าข้อมูลสำเร็จ ${count} รายการ`);
   e.target.value = '';
 }
 
@@ -2749,7 +2763,9 @@ function showAddStudentModal() {
       const obj = { type: 'student', created_at: new Date().toISOString() };
       fd.forEach((v, k) => obj[k] = v);
       obj.name = combineName(e.target); // เก็บ title_prefix ไว้เป็นคอลัมน์แยกด้วย (ถ้าชีตมีคอลัมน์นี้)
-      if (APP.allData.filter(d => d.type === 'student').length >= 999) { showToast('ข้อมูลเต็ม', 'error'); return }
+      // เพดาน 999 เดิมตกค้างจากสมัย Google Sheet ฐานข้อมูลปัจจุบันไม่มีเพดานนี้
+      // ทะเบียนมีนักศึกษา 820 คนแล้ว อีกไม่กี่รุ่นจะชนเพดานและเพิ่มนักศึกษาไม่ได้
+      if (APP.allData.filter(d => d.type === 'student').length >= 20000) { showToast('ข้อมูลเต็ม', 'error'); return }
       const r = await GSheetDB.create(obj);
       if (r.isOk) { showToast('เพิ่มนักศึกษาสำเร็จ'); closeModal() } else showToast('เกิดข้อผิดพลาด', 'error');
     });
@@ -3208,7 +3224,7 @@ function showAddSubjectModal() {
       const fd = new FormData(e.target);
       const obj = { type: 'subject', created_at: new Date().toISOString() };
       fd.forEach((v, k) => obj[k] = k === 'credits' ? Number(v) : v);
-      if (APP.allData.filter(d => d.type === 'subject').length >= 999) { showToast('ข้อมูลเต็ม', 'error'); return }
+      if (APP.allData.filter(d => d.type === 'subject').length >= 20000) { showToast('ข้อมูลเต็ม', 'error'); return }
       const r = await GSheetDB.create(obj);
       if (r.isOk) { showToast('เพิ่มรายวิชาสำเร็จ'); closeModal() } else showToast('เกิดข้อผิดพลาด', 'error');
     });
@@ -14254,7 +14270,7 @@ function initPageScripts(page) {
             class_teacher_approval: 'รอ',
             deputy_approval: 'รอ'
           };
-          if (APP.allData.filter(d => d.type === 'leave').length >= 999) { showToast('ข้อมูลเต็ม', 'error'); break; }
+          if (APP.allData.filter(d => d.type === 'leave').length >= 20000) { showToast('ข้อมูลเต็ม', 'error'); break; }
           const r = await GSheetDB.create(obj);
           if (r.isOk) { successCount++; if (!firstLeaveId) firstLeaveId = Number(r.rowIndex || 0); }
         }
