@@ -2976,6 +2976,16 @@ function studentOwnsSubject(stu, subj) {
   return !!lv && !!sLevel && sLevel === lv;
 }
 
+/* ผู้สอนรายวิชา — ข้อมูลอยู่ในตาราง course_teacher (courseteacher.js เป็นคนจัดการ)
+   แสดงเป็นบรรทัดเล็กใต้ชื่อผู้ประสานงานเดิม ยังไม่แทนที่ช่องเดิมจนกว่าข้อมูลจะครบ */
+function ctCell(s) {
+  if (typeof window.ctOpen !== 'function') return '';
+  const n = (typeof window.ctCount === 'function') ? window.ctCount(s.__rowIndex) : { total: 0 };
+  const label = n.total ? `ผู้รับผิดชอบ ${n.total} ท่าน` : 'ยังไม่ได้ระบุผู้สอน';
+  const tone = n.total ? 'text-blue-600 hover:text-blue-800' : 'text-amber-600';
+  return `<button onclick="ctOpen('${s.__backendId}')" class="block mt-1 text-xs ${tone} underline">${label}</button>`;
+}
+
 function subjectsPage() {
   const isAdmin = isAdminRole();
   const canEdit = isAdmin || APP.currentRole === 'teacher' || APP.currentRole === 'classTeacher';
@@ -3111,7 +3121,7 @@ function subjectsPage() {
     return `<tr class="border-t hover:bg-gray-50">
         <td class="px-4 py-3">${curriculumBadge(s.curriculum_year)}</td>
         <td class="px-4 py-3 font-mono text-primary">${s.subject_code || ''}</td><td class="px-4 py-3"><div class="font-medium">${s.subject_name || ''}</div>${s.subject_name_en ? `<div class="text-xs text-gray-400 italic">${htmlEsc(s.subject_name_en)}</div>` : ''}</td>
-        <td class="px-4 py-3">${subjectTypeBadge(s)}</td><td class="px-4 py-3">${s.coordinator || ''}</td>
+        <td class="px-4 py-3">${subjectTypeBadge(s)}</td><td class="px-4 py-3">${s.coordinator || ''}${ctCell(s)}</td>
         <td class="px-4 py-3">${s.year_level || ''}</td><td class="px-4 py-3">${s.batch || '-'}</td><td class="px-4 py-3 font-mono">${creditCode(s)}</td>
         <td class="px-4 py-3">${semLabel(s.semester)}/${s.academic_year || ''}</td>
         <td class="px-4 py-3 text-center">${eyeCell}</td>
